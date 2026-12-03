@@ -16,17 +16,19 @@ public class DirectionsRendererMethodChannel: NSObject {
     // The runtime override. Cached rather than read back off the renderer so that getOptions reports
     // exactly what was set, and so options set before the renderer exists are not lost.
     //
-    // Static, where the Android side uses an instance field, because that matches what it describes:
-    // mapsIndoorsData.directionsRenderer is created once below and never nilled, so the cache and the
-    // renderer live exactly as long as each other. MIN_destroy is the one teardown that invalidates
-    // both, and it calls clearOptionsCache.
+    // Static, where the Android side uses an instance field, because the cache outlives any one
+    // renderer. Each provider's MapsIndoorsView sets mapsIndoorsData.directionsRenderer to nil when it
+    // creates a new map control, and `call` below builds the next renderer on the first DRE_ call
+    // after that and applies these options to it. So the cache is what every renderer of the session
+    // is styled from. MIN_destroy is the one teardown that invalidates it, and it calls
+    // clearOptionsCache.
     //
     // Two cases sit outside that reasoning. Several Flutter engines in one process (add-to-app) share
     // the static, so one engine's override is what the other's getOptions reports; that is accepted
     // here, and is the case the Android comment rejects for its own field. After a hot restart Dart
-    // state resets while the static and the renderer both survive, so getOptions reports the previous
-    // session's override - which is the truthful answer on iOS, where that renderer really is still
-    // styled, and the opposite of Android, where setMapControl builds a fresh one.
+    // state resets while the static survives, so the renderer built for the new map control is styled
+    // with the previous session's override and getOptions reports it. That is the truthful answer on
+    // iOS, and the opposite of Android, where setMapControl builds a fresh one.
     fileprivate static var currentOptions: RendererOptions?
     fileprivate static var currentOptionsJson: String?
 
@@ -343,14 +345,28 @@ public class DirectionsRendererMethodChannel: NSObject {
                 return
             }
 
+            // The icon is fetched off the main thread, but the renderer is main-actor isolated in the iOS
+            // SDK and setting it from any other thread crashes the app (SPEX-2686), so the result is
+            // applied, and the call answered, back on the main thread. A plain `Task` here does not run
+            // on main: this function is not actor-isolated.
             Task {
-                if let data = try? Data(contentsOf: iconUrl), let icon = UIImage(data: data) {
-                    let iconProvider = MPRouteStopIconConfig()
-                    iconProvider.image = icon
-                    mapsIndoorsData.directionsRenderer?.defaultRouteStopIcon? = iconProvider
+                var iconProvider: MPRouteStopIconConfig? = nil
+                if let (data, _) = try? await URLSession.shared.data(from: iconUrl), let icon = UIImage(data: data) {
+                    iconProvider = MPRouteStopIconConfig()
+                    iconProvider?.image = icon
                 }
 
-                result(nil)
+                // Immutable copy for the main-actor closure: a captured `var` there is an error in the
+                // Swift 6 language mode.
+                let downloadedIconProvider = iconProvider
+                await MainActor.run {
+                    if let downloadedIconProvider {
+                        // A plain assignment. The old `defaultRouteStopIcon? =` only assigned while an icon
+                        // was already set, which native host code that cleared the icon to nil could hit.
+                        mapsIndoorsData.directionsRenderer?.defaultRouteStopIcon = downloadedIconProvider
+                    }
+                    result(nil)
+                }
             }
         }
     }

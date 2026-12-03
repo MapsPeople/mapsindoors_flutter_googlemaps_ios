@@ -36,6 +36,19 @@ public class MapsIndoorsData: NSObject {
 
     var mapControlMethodChannel: FlutterMethodChannel?
 
+    /// Tells Dart's map control ready listener that this map view will not get a map control, and why.
+    ///
+    /// Without it the listener never fires, so an app waiting for the map to get ready waits forever. [code] is one of `MPErrorCode`, the numbering Dart's `MPError` declares.
+    func reportMapControlFailure(code: Int, message: String) {
+        NSLog("MapsIndoors: the map control could not be created: %@", message)
+        // Dart reads a nil payload as success, so this must never be nil.
+        let payload = (try? JSONSerialization.data(withJSONObject: ["code": code, "message": message]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{\"code\":\(code),\"message\":\"\"}"
+        DispatchQueue.main.async { [self] in
+            mapControlMethodChannel?.invokeMethod("create", arguments: payload)
+        }
+    }
+
     var directionsRendererMethodChannel: FlutterMethodChannel?
 
     var mapsIndoorsMethodChannel: FlutterMethodChannel?

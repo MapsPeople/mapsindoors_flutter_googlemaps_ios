@@ -30,8 +30,10 @@ public class DisplayRuleMethodChannel: NSObject {
         case DRU_getExtrusionZoomFrom
         case DRU_getExtrusionZoomTo
         case DRU_getIconPlacement
+        case DRU_getIconScale
         case DRU_getIconSize
         case DRU_getIconUrl
+        case DRU_getIconZoomFactor
         case DRU_getLabel
         case DRU_getLabelMaxWidth
         case DRU_getLabelStyleBearing
@@ -102,8 +104,10 @@ public class DisplayRuleMethodChannel: NSObject {
         case DRU_setExtrusionZoomTo
         case DRU_setIcon
         case DRU_setIconPlacement
+        case DRU_setIconScale
         case DRU_setIconSize
         case DRU_setIconVisible
+        case DRU_setIconZoomFactor
         case DRU_setLabel
         case DRU_setLabelMaxWidth
         case DRU_setLabelStyleBearing
@@ -171,8 +175,10 @@ public class DisplayRuleMethodChannel: NSObject {
             case .DRU_getExtrusionZoomFrom: runner = getExtrusionZoomFrom
             case .DRU_getExtrusionZoomTo: runner = getExtrusionZoomTo
             case .DRU_getIconPlacement: runner = getIconPlacement
+            case .DRU_getIconScale: runner = getIconScale
             case .DRU_getIconSize: runner = getIconSize
             case .DRU_getIconUrl: runner = getIconUrl
+            case .DRU_getIconZoomFactor: runner = getIconZoomFactor
             case .DRU_getLabel: runner = getLabel
             case .DRU_getLabelMaxWidth: runner = getLabelMaxWidth
             case .DRU_getLabelStyleBearing: runner = getLabelStyleBearing
@@ -243,8 +249,10 @@ public class DisplayRuleMethodChannel: NSObject {
             case .DRU_setExtrusionZoomTo: runner = setExtrusionZoomTo
             case .DRU_setIcon: runner = setIcon
             case .DRU_setIconPlacement: runner = setIconPlacement
+            case .DRU_setIconScale: runner = setIconScale
             case .DRU_setIconSize: runner = setIconSize
             case .DRU_setIconVisible: runner = setIconVisible
+            case .DRU_setIconZoomFactor: runner = setIconZoomFactor
             case .DRU_setLabel: runner = setLabel
             case .DRU_setLabelMaxWidth: runner = setLabelMaxWidth
             case .DRU_setLabelStyleBearing: runner = setLabelStyleBearing
@@ -364,6 +372,11 @@ public class DisplayRuleMethodChannel: NSObject {
             result(nil)
         }
         
+        func getIconScale(arguments: [String: Any]?, mapsIndoorsData _: MapsIndoorsData, result: @escaping FlutterResult) {
+            guard let displayRule = displayRuleFor(arguments: arguments, method: .DRU_getIconScale, result: result) else { return }
+            result(displayRule.iconScale)
+        }
+        
         func getIconSize(arguments: [String: Any]?, mapsIndoorsData _: MapsIndoorsData, result: @escaping FlutterResult) {
             guard let displayRule = displayRuleFor(arguments: arguments, method: .DRU_getIconSize, result: result) else { return }
             let data = try? JSONEncoder().encode(MPIconSizeCodable(withCGSize: displayRule.iconSize))
@@ -378,6 +391,11 @@ public class DisplayRuleMethodChannel: NSObject {
         func getIconUrl(arguments: [String: Any]?, mapsIndoorsData _: MapsIndoorsData, result: @escaping FlutterResult) {
             guard let displayRule = displayRuleFor(arguments: arguments, method: .DRU_getIconUrl, result: result) else { return }
             result(displayRule.iconURL?.absoluteString)
+        }
+        
+        func getIconZoomFactor(arguments: [String: Any]?, mapsIndoorsData _: MapsIndoorsData, result: @escaping FlutterResult) {
+            guard let displayRule = displayRuleFor(arguments: arguments, method: .DRU_getIconZoomFactor, result: result) else { return }
+            result(displayRule.iconZoomFactor)
         }
         
         func getLabel(arguments: [String: Any]?, mapsIndoorsData _: MapsIndoorsData, result: @escaping FlutterResult) {
@@ -542,6 +560,14 @@ public class DisplayRuleMethodChannel: NSObject {
             result(nil)
         }
         
+        func setIconScale(arguments: [String: Any]?, mapsIndoorsData: MapsIndoorsData, result: @escaping FlutterResult) {
+            guard let (displayRule, value) = displayRuleAndValueFor(property: "scale", type: Double.self, arguments: arguments, mapsIndoorsData: mapsIndoorsData, method: .DRU_setIconScale, result: result) else {
+                return
+            }
+            displayRule.iconScale = value
+            result(nil)
+        }
+        
         func setIconSize(arguments: [String: Any]?, mapsIndoorsData: MapsIndoorsData, result: @escaping FlutterResult) {
             guard let (displayRule, value) = displayRuleAndValueFor(property: "size", type: String.self, arguments: arguments, mapsIndoorsData: mapsIndoorsData, method: .DRU_setIconSize, result: result) else {
                 return
@@ -551,6 +577,14 @@ public class DisplayRuleMethodChannel: NSObject {
                 return
             }
             displayRule.iconSize = CGSize(width: iconSize.width!, height: iconSize.height!)
+            result(nil)
+        }
+        
+        func setIconZoomFactor(arguments: [String: Any]?, mapsIndoorsData: MapsIndoorsData, result: @escaping FlutterResult) {
+            guard let (displayRule, value) = displayRuleAndValueFor(property: "factor", type: Double.self, arguments: arguments, mapsIndoorsData: mapsIndoorsData, method: .DRU_setIconZoomFactor, result: result) else {
+                return
+            }
+            displayRule.iconZoomFactor = value
             result(nil)
         }
         

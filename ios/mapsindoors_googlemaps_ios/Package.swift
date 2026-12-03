@@ -3,7 +3,7 @@
 
 import PackageDescription
 
-let mapsindoorsVersion = Version("4.21.0")
+let mapsindoorsVersion = Version("4.26.0")
 
 let package = Package(
     name: "mapsindoors_googlemaps_ios",

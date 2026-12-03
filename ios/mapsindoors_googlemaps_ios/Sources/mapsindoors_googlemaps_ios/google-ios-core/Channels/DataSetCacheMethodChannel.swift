@@ -7,7 +7,7 @@ import MapsIndoorsCore
 ///
 /// Base-map tiles are the map provider's own tiles, underneath MapsIndoors. They are cached independently of MapsIndoors content, so a slow tile download never delays a dataset sync.
 ///
-/// The whole tile API on `MPDataSetCacheManager` is public, so nothing here needs an `@_spi` import. The provider that does the work is registered by the map provider itself when the map view is created - `MapBoxProvider` registers a real implementation and `GoogleMapProvider` a no-op that reports the feature unsupported - so the wrapper neither constructs nor registers one.
+/// The whole tile API on `MPDataSetCacheManager` is public, so nothing here needs an `@_spi` import. The provider that does the work is registered by the map provider itself when the map view is created - `MapBoxProvider` registers a real implementation and `GoogleMapProvider` a no-op that reports the feature unsupported. A sync before any map view asks `BaseMapCache` to register the Mapbox one, so tiles can be cached ahead of the first map (SPEX-2895).
 public class DataSetCacheMethodChannel: NSObject {
     enum Methods: String {
         case DSC_enableBaseMapCaching
@@ -70,16 +70,6 @@ public class DataSetCacheMethodChannel: NSObject {
                 return
             }
 
-            // The map provider registers the cache implementation when the map view is created, so there is
-            // nothing to cache into before then. Android enforces the same precondition.
-            guard mapsIndoorsData.mapView != nil else {
-                result(
-                    errorJson(
-                        code: MPErrorCode.baseMapCachingNotRegistered,
-                        message: "Base-map tile caching needs a MapsIndoors map view. Build a MapsIndoorsWidget before calling enableBaseMapCaching"))
-                return
-            }
-
             guard let apiKey = MPMapsIndoors.shared.apiKey else {
                 result(
                     errorJson(
@@ -88,7 +78,7 @@ public class DataSetCacheMethodChannel: NSObject {
                 return
             }
 
-            // `styleSource` is not read here, and does not need to be. No entry point on `MPDataSetCacheManager` takes a style: the Mapbox adapter resolves it at cache time from the style the map is set up to render, which includes a `mapStyleUri` set on the widget, since `MapsIndoorsView` turns that into `useMapsIndoorsStyle(false)`. A custom style the app passes is therefore the one cached anyway.
+            // `styleSource` is not read here, and does not need to be. No entry point on `MPDataSetCacheManager` takes a style: the Mapbox adapter resolves it at cache time from the style the map is set up to render, which includes a `mapStyleUri` set on the widget, since `MapsIndoorsView` turns that into `useMapsIndoorsStyle(false)`. A custom style the app passes is therefore the one cached anyway - provided a map view exists when syncing. Before one does, the MapsIndoors style is cached.
 
             let scopeName = arguments?["scope"] as? String
             guard let scope = cachingScope(scopeName) else {
@@ -162,6 +152,8 @@ public class DataSetCacheMethodChannel: NSObject {
             Task { @MainActor in
                 defer { mapsIndoorsData.baseMapCacheSyncInProgress = false }
                 do {
+                    // No map view may exist yet, and it is the map provider that registers the cache.
+                    BaseMapCache.registerIfAbsent()
                     try await manager.synchronizeBaseMapTiles(progress: { fraction in
                         Task { @MainActor in
                             channel?.invokeMethod("onBaseMapCacheProgress", arguments: ["fraction": fraction])

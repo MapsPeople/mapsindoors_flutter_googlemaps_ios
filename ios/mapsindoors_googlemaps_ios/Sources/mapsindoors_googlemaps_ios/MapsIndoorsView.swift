@@ -35,7 +35,10 @@ class FLNativeViewFactory: NSObject, FlutterPlatformViewFactory {
 
 class FLNativeView: NSObject, FlutterPlatformView, MPMapControlDelegate, FlutterMapView {
     
-    private var _GMSView: GMSMapView
+    /// Nil when the app has no Google Maps API key, because creating a `GMSMapView` without one raises an exception that takes the whole app down.
+    private var _GMSView: GMSMapView?
+    /// What Flutter shows: the map, or an empty view when there is no map.
+    private let rootView: UIView
     private var mapsIndoorsData: MapsIndoorsData
     private var mapConfig: MPMapConfigCodable?
     private var arguments: [String: Any]?
@@ -49,11 +52,20 @@ class FLNativeView: NSObject, FlutterPlatformView, MPMapControlDelegate, Flutter
     ) {
         arguments = args as? [String: Any]
         self.mapsIndoorsData = mapsIndoorsData;
-        GMSServices.provideAPIKey(googleApiKey)
 
-        if let configArgs = arguments?["mapConfig"] as? String {
-            mapConfig = try! JSONDecoder().decode(MPMapConfigCodable.self, from: configArgs.data(using: .utf8)!)
+        if let configArgs = arguments?["mapConfig"] as? String, let configData = configArgs.data(using: .utf8) {
+            mapConfig = try? JSONDecoder().decode(MPMapConfigCodable.self, from: configData)
         }
+
+        guard !googleApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            rootView = UIView(frame: frame)
+            super.init()
+            mapsIndoorsData.reportMapControlFailure(
+                code: MPErrorCode.unknownError,
+                message: "No Google Maps API key. Add it to the app's Info.plist under the key GoogleMapsAPIKey.")
+            return
+        }
+        GMSServices.provideAPIKey(googleApiKey)
 
         let cameraPosition = if let initialCamPos = arguments?["initialCameraPosition"] as? String, let position = try? JSONDecoder().decode(CameraPosition.self, from: initialCamPos.data(using: .utf8)!) {
             Self.makeGMSCameraPosition(cameraPosition: position)
@@ -61,7 +73,9 @@ class FLNativeView: NSObject, FlutterPlatformView, MPMapControlDelegate, Flutter
             GMSCameraPosition()
         }
 
-        _GMSView = GMSMapView(frame: frame, camera: cameraPosition)
+        let gmsView = GMSMapView(frame: frame, camera: cameraPosition)
+        _GMSView = gmsView
+        rootView = gmsView
         super.init()
         mapsIndoorsData.mapView = self
         
@@ -73,18 +87,18 @@ class FLNativeView: NSObject, FlutterPlatformView, MPMapControlDelegate, Flutter
         
         // To fix an odd bug, where the map center would be in the top left corner of the view.
         // It should be the center of the view.
-        _GMSView.moveCamera(GMSCameraUpdate.setCamera(cameraPosition))
+        gmsView.moveCamera(GMSCameraUpdate.setCamera(cameraPosition))
     }
     
     func view() -> UIView {
-        return _GMSView
+        return rootView
     }
     
     func mapsIndoorsIsReady() {
-        guard mapsIndoorsData.mapView != nil else { return }
+        guard mapsIndoorsData.mapView != nil, let gmsView = _GMSView else { return }
 
         DispatchQueue.main.async { [self] in
-            let config = MPMapConfig(gmsMapView: _GMSView, googleApiKey: googleApiKey)
+            let config = MPMapConfig(gmsMapView: gmsView, googleApiKey: googleApiKey)
             if let mapControl = MPMapsIndoors.createMapControl(mapConfig: config) {
                 if let featureArgs = arguments?["features"] as? [Int] {
                     mapControl.hiddenFeatures = MPFeatureType.fixMapping(featureArgs)
@@ -95,22 +109,26 @@ class FLNativeView: NSObject, FlutterPlatformView, MPMapControlDelegate, Flutter
                 mapsIndoorsData.directionsRenderer = nil
                 mapsIndoorsData.mapControlMethodChannel?.invokeMethod("create", arguments: nil)
                 mapControl.floorSelector = mapsIndoorsData.floorSelector
+            } else {
+                mapsIndoorsData.reportMapControlFailure(
+                    code: MPErrorCode.unknownError,
+                    message: "MapsIndoors could not create a map control for the Google map.")
             }
         }
     }
     
     func animateCamera(cameraUpdate: CameraUpdate, duration: Int) throws {
-        guard let update = makeGMSCameraUpdate(cameraUpdate: cameraUpdate) else {
+        guard let gmsView = _GMSView, let update = makeGMSCameraUpdate(cameraUpdate: cameraUpdate) else {
             throw MPError.unknownError
         }
-        _GMSView.animate(with: update)
+        gmsView.animate(with: update)
     }
     
     func moveCamera(cameraUpdate: CameraUpdate) throws {
-        guard let update = makeGMSCameraUpdate(cameraUpdate: cameraUpdate) else {
+        guard let gmsView = _GMSView, let update = makeGMSCameraUpdate(cameraUpdate: cameraUpdate) else {
             throw MPError.unknownError
         }
-        _GMSView.moveCamera(update)
+        gmsView.moveCamera(update)
     }
 
     static func makeGMSCameraPosition(cameraPosition: CameraPosition) -> GMSCameraPosition {
@@ -152,7 +170,10 @@ class FLNativeView: NSObject, FlutterPlatformView, MPMapControlDelegate, Flutter
     }
     
     func showCompassOnRotate(_ show: Bool) throws {
-        _GMSView.settings.compassButton = show
+        guard let gmsView = _GMSView else {
+            throw MPError.unknownError
+        }
+        gmsView.settings.compassButton = show
     }
 }
 
